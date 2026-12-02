@@ -7,6 +7,7 @@ import { byokT } from './metadata';
 import {
   capabilitiesForUseCases,
   type catalogModels,
+  defaultCustomModelUseCases,
   type ModelDeclaration,
   modelUseCases,
   type UseCase,
@@ -34,14 +35,18 @@ export const ModelEditorModal = ({
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [modelId, setModelId] = useState('');
-  const [selectedUseCases, setSelectedUseCases] = useState<UseCase[]>(['chat']);
+  const [selectedUseCases, setSelectedUseCases] = useState<UseCase[]>(
+    defaultCustomModelUseCases
+  );
 
   useEffect(() => {
     if (!open) return;
     setSearch('');
     setSelectedIds([]);
     setModelId(editingModel?.modelId ?? '');
-    setSelectedUseCases(editingModel ? modelUseCases(editingModel) : ['chat']);
+    setSelectedUseCases(
+      editingModel ? modelUseCases(editingModel) : defaultCustomModelUseCases
+    );
   }, [editingModel, open]);
 
   const availableCatalog = useMemo(() => {

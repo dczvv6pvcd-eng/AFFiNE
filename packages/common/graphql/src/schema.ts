@@ -534,6 +534,7 @@ export enum ByokProbeOperation {
   chat = 'chat',
   embedding = 'embedding',
   image = 'image',
+  reasoning = 'reasoning',
   rerank = 'rerank',
   structured = 'structured',
   tool_calling = 'tool_calling',

@@ -4,13 +4,16 @@ import {
   ByokModelFeature,
   ByokModelInput,
   ByokModelOutput,
+  ByokProbeOperation,
 } from '@affine/graphql';
 import { describe, expect, test } from 'vitest';
 
 import {
   capabilitiesForUseCases,
+  defaultCustomModelUseCases,
   type ModelDeclaration,
   modelUseCases,
+  probeChecks,
   retainVerifiedCapabilities,
 } from './model-utils';
 
@@ -109,5 +112,65 @@ describe('BYOK model capabilities', () => {
       capabilities: [embeddingCapability],
     });
     expect(modelUseCases(retained)).toEqual(['embedding']);
+  });
+
+  test('declares and probes extended thinking for custom models', () => {
+    const model: ModelDeclaration = {
+      modelId: 'custom-reasoner',
+      enabled: true,
+      capabilities: capabilitiesForUseCases(null, [
+        ...defaultCustomModelUseCases,
+        'reasoning',
+      ]),
+    };
+
+    expect(modelUseCases(model)).toEqual(['chat', 'actions', 'reasoning']);
+    expect(
+      model.capabilities.some(capability =>
+        capability.features.includes(ByokModelFeature.reasoning)
+      )
+    ).toBe(true);
+    expect(probeChecks([model], false)).toEqual([
+      { modelId: 'custom-reasoner', operation: ByokProbeOperation.chat },
+      {
+        modelId: 'custom-reasoner',
+        operation: ByokProbeOperation.tool_calling,
+      },
+      { modelId: 'custom-reasoner', operation: ByokProbeOperation.reasoning },
+    ]);
+  });
+
+  test('keeps chat and actions when only the reasoning probe fails', () => {
+    const model: ModelDeclaration = {
+      modelId: 'custom-model',
+      enabled: true,
+      capabilities: capabilitiesForUseCases(null, [
+        'chat',
+        'actions',
+        'reasoning',
+      ]),
+    };
+
+    const retained = retainVerifiedCapabilities(
+      [model],
+      [
+        {
+          modelId: model.modelId,
+          checks: [
+            { operation: 'chat', status: { kind: 'verified' } },
+            { operation: 'tool_calling', status: { kind: 'verified' } },
+            { operation: 'reasoning', status: { kind: 'failed' } },
+          ],
+        },
+      ]
+    )[0];
+
+    expect(retained.enabled).toBe(true);
+    expect(modelUseCases(retained)).toEqual(['chat', 'actions']);
+    expect(
+      retained.capabilities.some(capability =>
+        capability.features.includes(ByokModelFeature.reasoning)
+      )
+    ).toBe(false);
   });
 });

@@ -15,6 +15,7 @@ type Capability = ModelDeclaration['capabilities'][number];
 export type UseCase =
   | 'chat'
   | 'actions'
+  | 'reasoning'
   | 'structured'
   | 'vision'
   | 'image'
@@ -22,9 +23,15 @@ export type UseCase =
   | 'embedding'
   | 'rerank';
 
+// Chat runs with workspace tools (doc search, doc reading) by default, so a
+// custom model is only useful for chat when it can also call tools. The probe
+// drops any use case the endpoint fails, so offering both up front is safe.
+export const defaultCustomModelUseCases: UseCase[] = ['chat', 'actions'];
+
 export const useCases: { id: UseCase; labelKey: string }[] = [
   { id: 'chat', labelKey: 'model.use.chat' },
   { id: 'actions', labelKey: 'model.use.actions' },
+  { id: 'reasoning', labelKey: 'model.use.reasoning' },
   { id: 'structured', labelKey: 'model.use.structured' },
   { id: 'vision', labelKey: 'model.use.vision' },
   { id: 'image', labelKey: 'model.use.image' },
@@ -40,6 +47,12 @@ export function capabilityForUseCase(useCase: UseCase): Capability {
         [ByokModelInput.text],
         [ByokModelOutput.text],
         [ByokModelFeature.tool_calling]
+      );
+    case 'reasoning':
+      return modelCapability(
+        [ByokModelInput.text],
+        [ByokModelOutput.text],
+        [ByokModelFeature.reasoning]
       );
     case 'structured':
       return modelCapability(

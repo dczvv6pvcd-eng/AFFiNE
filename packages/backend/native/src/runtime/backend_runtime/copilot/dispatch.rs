@@ -6,7 +6,7 @@ use std::{
 use gcp_auth::{CustomServiceAccount, TokenProvider};
 use llm_adapter::{
   backend::{BackendError, CredentialPlan, DefaultHttpClient},
-  capability::{AttachmentKind, AttachmentSource},
+  capability::{AttachmentKind, AttachmentSource, DeclaredModelCapability, ModelFeature},
   core::{CoreContent, ImageInput, ImageRequest},
   router::{ExecutableRequest, ExecutableResponse},
   target::{BackendCredential, prepare_backend_target},
@@ -201,7 +201,7 @@ pub(super) fn compile_execution(
           let route = target
             .bind(
               BackendCredential::new(resolve_credential(&key, profile)?),
-              request.clone(),
+              byok_model_request(&request, &profile.endpoint, &model.capabilities),
             )
             .map_err(|error| RuntimeError::invalid_input(error.to_string()))?;
           Ok((
@@ -231,6 +231,39 @@ pub(super) fn compile_execution(
     plan: CompiledPlan::new(routes).map_err(|error| RuntimeError::invalid_state(error.to_string()))?,
     identities,
   })
+}
+
+/// Custom (OpenAI-compatible) endpoints only receive reasoning parameters when
+/// the workspace declared the model as reasoning-capable. Many compatible
+/// servers reject unknown fields such as `reasoning_effort` or `include`, so a
+/// globally enabled "Extended Thinking" toggle must not break models that never
+/// claimed to support it. Provider-default endpoints keep the request as is.
+fn byok_model_request(
+  request: &ExecutableRequest,
+  endpoint: &ByokEndpoint,
+  capabilities: &[DeclaredModelCapability],
+) -> ExecutableRequest {
+  let mut request = request.clone();
+  let declares_reasoning = capabilities
+    .iter()
+    .any(|capability| capability.features.contains(&ModelFeature::Reasoning));
+  if declares_reasoning || !matches!(endpoint, ByokEndpoint::OpenAiCompatible { .. }) {
+    return request;
+  }
+  match &mut request {
+    ExecutableRequest::Chat(request) => {
+      request.reasoning = None;
+      if let Some(include) = request.include.as_mut() {
+        include.retain(|item| item != "reasoning");
+        if include.is_empty() {
+          request.include = None;
+        }
+      }
+    }
+    ExecutableRequest::Structured(request) => request.reasoning = None,
+    ExecutableRequest::Embedding(_) | ExecutableRequest::Rerank(_) | ExecutableRequest::Image(_) => {}
+  }
+  request
 }
 
 fn parse_request<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> RuntimeResult<T> {
@@ -675,6 +708,139 @@ mod tests {
       assert!(dispatch_compiled_plan(&client, &execution.plan, |_| {}).is_err());
       assert_eq!(client.attempts.get(), 1);
       assert_eq!(execution.identities.values().next().unwrap().model, "opaque-model");
+    }
+  }
+
+  #[test]
+  fn custom_endpoints_only_receive_reasoning_when_declared() {
+    use std::cell::RefCell;
+
+    use crate::llm::{
+      byok::{ByokModelDeclaration, SensitiveCredential},
+      route::{self, ProfileSource},
+    };
+
+    struct CapturingClient(RefCell<Vec<serde_json::Value>>);
+    impl llm_adapter::backend::BackendHttpClient for CapturingClient {
+      fn post_json(
+        &self,
+        request: llm_adapter::backend::HttpRequest,
+      ) -> Result<llm_adapter::backend::HttpResponse, BackendError> {
+        self
+          .0
+          .borrow_mut()
+          .push(request.body.as_json().cloned().expect("chat bodies are json"));
+        Err(BackendError::Timeout {
+          message: "fixture".into(),
+          context: None,
+        })
+      }
+      fn post_sse(
+        &self,
+        _: llm_adapter::backend::HttpRequest,
+        _: &mut dyn FnMut(&str) -> Result<(), BackendError>,
+      ) -> Result<(), BackendError> {
+        unreachable!("non-streaming fixture");
+      }
+    }
+
+    let mut copilot: crate::runtime::CopilotRuntimeConfig =
+      serde_json::from_value(json!({"providers":{"profiles":[]}})).unwrap();
+    copilot.initialize_managed_routes().unwrap();
+    let config = BackendRuntimeConfig {
+      database_url: "postgresql://unused".into(),
+      auth: Default::default(),
+      invite_quota: Default::default(),
+      private_key: Arc::new(Zeroizing::new("fixture-root-key".into())),
+      deployment: crate::runtime::Deployment::SelfHosted,
+      copilot,
+      search: Default::default(),
+      redis: Default::default(),
+      payment: Default::default(),
+    };
+    let key = CredentialEnvelopeKey::derive(config.private_key.as_bytes()).unwrap();
+    let credential_ref = CredentialRef {
+      encrypted: key
+        .encrypt(&SensitiveCredential::new("byok-key".as_bytes()), b"fixture")
+        .unwrap(),
+      aad: b"fixture".to_vec(),
+    };
+
+    for (endpoint, features, expect_reasoning) in [
+      (
+        ByokEndpoint::OpenAiCompatible {
+          url: "https://llm.example.com/v1".into(),
+          dialect: llm_adapter::target::OpenAiDialect::ChatCompletions,
+        },
+        vec![],
+        false,
+      ),
+      (
+        ByokEndpoint::OpenAiCompatible {
+          url: "https://llm.example.com/v1".into(),
+          dialect: llm_adapter::target::OpenAiDialect::ChatCompletions,
+        },
+        vec![ModelFeature::Reasoning],
+        true,
+      ),
+      (ByokEndpoint::ProviderDefault, vec![], true),
+    ] {
+      let (slot, request) = request_and_slot(
+        route::slot("chat.default").unwrap(),
+        json!({
+          "model": "ignored",
+          "messages": [{"role":"user","content":[{"type":"text","text":"hello"}]}],
+          "include": ["reasoning"],
+          "reasoning": {"effort": "medium"}
+        }),
+      )
+      .unwrap();
+      let profiles = [AuthorizedProviderProfile {
+        profile_id: "fixture-profile".into(),
+        source: ProfileSource::Server,
+        provider: "openai".into(),
+        endpoint: endpoint.clone(),
+        egress_policy: llm_adapter::target::EgressPolicy::PublicOnly,
+        models: vec![ByokModelDeclaration {
+          model_id: "opaque-model".into(),
+          enabled: true,
+          capabilities: vec![llm_adapter::capability::DeclaredModelCapability {
+            input: slot.requirements.input.clone(),
+            output: slot.requirements.output.clone(),
+            features,
+            attachment_kinds: vec![],
+            attachment_sources: vec![],
+          }],
+        }],
+        sort_order: 0,
+        credential_ref: credential_ref.clone(),
+      }];
+      let route::RouteDecision::Ready(targets) = route::decide(route::RoutePolicyInput {
+        slot: &slot,
+        deployment: config.deployment,
+        byok_enabled: true,
+        access_available: true,
+        profiles: &profiles,
+        managed_target: None,
+        target_override: None,
+        target_override_managed: false,
+      }) else {
+        panic!("BYOK route should resolve");
+      };
+      let execution = compile_execution(&config, slot, request, &profiles, &targets, None).unwrap();
+      let client = CapturingClient(RefCell::new(Vec::new()));
+      assert!(dispatch_compiled_plan(&client, &execution.plan, |_| {}).is_err());
+      let bodies = client.0.into_inner();
+      assert_eq!(bodies.len(), 1);
+      let body = bodies[0].as_object().unwrap();
+      let sends_reasoning =
+        body.contains_key("reasoning") || body.contains_key("reasoning_effort") || body.contains_key("include");
+      assert_eq!(
+        sends_reasoning,
+        expect_reasoning,
+        "endpoint {:?} with declared features sent {body:?}",
+        matches!(endpoint, ByokEndpoint::ProviderDefault)
+      );
     }
   }
 }
