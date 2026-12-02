@@ -11,6 +11,7 @@ use subtle::ConstantTimeEq;
 use super::{
   RuntimeError, RuntimeResult, issuance, mail, methods,
   session::{LockedUser, decision_time, lock_user},
+  two_factor,
   types::{LoginResult, SessionIssueInput},
 };
 
@@ -55,7 +56,7 @@ pub(super) async fn password(
     auth_epoch: rows[0].get("auth_epoch"),
   };
   let now = decision_time(&mut tx).await?;
-  let result = issuance::issue(&mut tx, config, &user_id, &user, issue, now, None).await?;
+  let result = two_factor::issue_or_challenge(&mut tx, config, &user_id, &user, issue, now, None).await?;
   tx.commit()
     .await
     .map_err(|error| RuntimeError::database("commit password login", error))?;
@@ -272,7 +273,7 @@ pub(super) async fn complete_magic_link(
   }
   let (user_id, user, created) = fulfill_magic_user(&mut tx, &email, &payload, &users, now).await?;
   consume_magic(&mut tx, &email, now).await?;
-  let result = issuance::issue(&mut tx, config, &user_id, &user, issue, now, Some(created)).await?;
+  let result = two_factor::issue_or_challenge(&mut tx, config, &user_id, &user, issue, now, Some(created)).await?;
   tx.commit()
     .await
     .map_err(|error| RuntimeError::database("commit magic link completion", error))?;

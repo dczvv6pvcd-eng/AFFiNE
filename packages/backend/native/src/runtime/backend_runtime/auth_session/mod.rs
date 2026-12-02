@@ -13,6 +13,7 @@ mod security;
 mod security_challenge;
 mod session;
 mod successor;
+mod two_factor;
 mod types;
 
 use serde_json::Value;
@@ -202,6 +203,31 @@ async fn dispatch(
       .await
       .and_then(json_value),
     AuthSessionCommand::OAuthProviders => oauth::available_providers(config).await.and_then(json_value),
+    AuthSessionCommand::CompleteTwoFactorLogin { token, code, issue } => {
+      two_factor::complete_login(pool, config, &token, &code, issue)
+        .await
+        .and_then(json_value)
+    }
+    AuthSessionCommand::TwoFactorStatus { user_id } => two_factor::status(pool, &user_id).await.and_then(json_value),
+    AuthSessionCommand::PrepareTwoFactor { user_id, issuer } => {
+      two_factor::prepare_enrollment(pool, config, &user_id, &issuer)
+        .await
+        .and_then(json_value)
+    }
+    AuthSessionCommand::ConfirmTwoFactor { user_id, code } => {
+      two_factor::confirm_enrollment(pool, config, &user_id, &code)
+        .await
+        .and_then(json_value)
+    }
+    AuthSessionCommand::DisableTwoFactor { user_id, code } => two_factor::disable(pool, config, &user_id, &code)
+      .await
+      .and_then(json_value),
+    AuthSessionCommand::RegenerateTwoFactorRecoveryCodes { user_id, code } => {
+      two_factor::regenerate_recovery_codes(pool, config, &user_id, &code)
+        .await
+        .and_then(json_value)
+    }
+    AuthSessionCommand::ResetTwoFactor { user_id } => two_factor::reset(pool, &user_id).await.and_then(json_value),
     AuthSessionCommand::PrepareSecurityChallenge {
       kind,
       user_id,

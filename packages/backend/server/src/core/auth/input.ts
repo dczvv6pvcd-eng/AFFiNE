@@ -64,6 +64,14 @@ export const MagicLinkBodySchema = z
   })
   .strict();
 
+export const TwoFactorSignInBodySchema = z
+  .object({
+    token: ChallengeTokenSchema,
+    // a 6 digit TOTP code or a recovery code, separators allowed
+    code: z.string().trim().min(6).max(64),
+  })
+  .strict();
+
 export const OpenAppSignInBodySchema = z
   .object({ code: ChallengeTokenSchema })
   .strict();

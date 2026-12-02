@@ -47,6 +47,7 @@ model User {
   // receive notifications
   notifications               Notification[]                 @relation("user_notifications")
   settings                    UserSettings?
+  twoFactor                   UserTwoFactor?
   comments                    Comment[]
   replies                     Reply[]
   commentAttachments          CommentAttachment[]            @relation("createdCommentAttachments")
@@ -86,6 +87,39 @@ model Session {
   userSessions UserSession[]
 
   @@map("multiple_users_sessions")
+}
+
+/// TOTP second factor of a user. A row with `enabledAt` null is an enrolment
+/// that was started but not confirmed yet; it is not enforced at sign-in.
+model UserTwoFactor {
+  userId         String    @id @map("user_id") @db.VarChar
+  /// TOTP secret, AES-256-GCM encrypted with a key derived from the server's private key
+  totpSecret     String    @map("totp_secret") @db.VarChar
+  enabledAt      DateTime? @map("enabled_at") @db.Timestamptz(3)
+  /// Last accepted TOTP time step, so a code can not be used twice
+  lastUsedStep   BigInt?   @map("last_used_step")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recoveryCodes UserTwoFactorRecoveryCode[]
+
+  @@map("user_two_factors")
+}
+
+model UserTwoFactorRecoveryCode {
+  userId    String    @map("user_id") @db.VarChar
+  /// SHA-256 of the normalized recovery code
+  codeHash  String    @map("code_hash") @db.VarChar
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  twoFactor UserTwoFactor @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, codeHash])
+  @@map("user_two_factor_recovery_codes")
 }
 
 model UserSession {

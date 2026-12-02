@@ -413,6 +413,27 @@ export const USER_FRIENDLY_ERRORS = {
     message:
       'You are trying to sign in by a different method than you signed up with.',
   },
+  wrong_two_factor_code: {
+    type: 'invalid_input',
+    message: 'Wrong two-factor authentication code.',
+  },
+  two_factor_locked: {
+    type: 'too_many_requests',
+    message:
+      'Too many wrong two-factor authentication codes. Please try again later.',
+  },
+  invalid_two_factor_challenge: {
+    type: 'bad_request',
+    message: 'The two-factor sign-in has expired. Please sign in again.',
+  },
+  two_factor_already_enabled: {
+    type: 'bad_request',
+    message: 'Two-factor authentication is already enabled.',
+  },
+  two_factor_not_enabled: {
+    type: 'bad_request',
+    message: 'Two-factor authentication is not enabled.',
+  },
   sign_up_forbidden: {
     type: 'action_forbidden',
     message: `You are not allowed to sign up.`,

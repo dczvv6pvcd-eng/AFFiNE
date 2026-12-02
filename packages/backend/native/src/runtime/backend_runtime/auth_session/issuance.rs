@@ -106,6 +106,7 @@ pub(super) async fn issue(
     session_expires_at,
     exchange_code,
     created,
+    two_factor_token: None,
   })
 }
 

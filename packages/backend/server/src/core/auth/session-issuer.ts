@@ -18,6 +18,11 @@ export type NativeLoginResult = {
   sessionExpiresAt?: string;
   exchangeCode?: string;
   created?: boolean;
+  /**
+   * Set instead of a session when the user still has to pass the second
+   * factor; exchange it at `POST /api/auth/sign-in/two-factor`.
+   */
+  twoFactorToken?: string;
 };
 
 @Injectable()
