@@ -75,6 +75,7 @@ export enum ByokProbeOperation {
   chat = 'chat',
   structured = 'structured',
   tool_calling = 'tool_calling',
+  reasoning = 'reasoning',
   vision = 'vision',
   embedding = 'embedding',
   rerank = 'rerank',

@@ -465,6 +465,7 @@ enum ByokProbeOperation {
   chat
   embedding
   image
+  reasoning
   rerank
   structured
   tool_calling

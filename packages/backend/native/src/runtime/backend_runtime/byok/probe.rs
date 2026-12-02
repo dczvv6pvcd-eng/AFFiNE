@@ -37,7 +37,7 @@ pub(super) async fn execute_probe(
     }
     if !matches!(
       check.operation.as_str(),
-      "chat" | "structured" | "tool_calling" | "vision" | "embedding" | "rerank" | "image" | "transcript"
+      "chat" | "structured" | "tool_calling" | "reasoning" | "vision" | "embedding" | "rerank" | "image" | "transcript"
     ) {
       return Err(RuntimeError::invalid_input("unknown BYOK probe operation"));
     }
@@ -120,7 +120,7 @@ fn dispatch_check(
 ) -> ByokProbeStatusOutput {
   let checked_at = chrono::Utc::now().timestamp_millis();
   let operation_kind = match operation {
-    "chat" | "tool_calling" => BackendOperation::Chat,
+    "chat" | "tool_calling" | "reasoning" => BackendOperation::Chat,
     "structured" => BackendOperation::Structured,
     "embedding" => BackendOperation::Embedding,
     "rerank" => BackendOperation::Rerank,
@@ -221,11 +221,13 @@ fn probe_request_for_operation(operation: &str) -> ExecutableRequest {
     }],
   };
   match operation {
-    "chat" | "tool_calling" => ExecutableRequest::Chat(CoreRequest {
+    "chat" | "tool_calling" | "reasoning" => ExecutableRequest::Chat(CoreRequest {
       model: String::new(),
       messages: vec![message],
       stream: false,
-      max_tokens: Some(64),
+      // Reasoning tokens count against the output budget on most
+      // OpenAI-compatible servers, so leave room for a visible answer.
+      max_tokens: Some(if operation == "reasoning" { 1024 } else { 64 }),
       temperature: None,
       tools: if operation == "tool_calling" {
         vec![CoreToolDefinition {
@@ -240,7 +242,7 @@ fn probe_request_for_operation(operation: &str) -> ExecutableRequest {
         name: "byok_probe".to_string(),
       }),
       include: None,
-      reasoning: None,
+      reasoning: (operation == "reasoning").then(|| json!({ "effort": "low" })),
       response_schema: None,
     }),
     "structured" => ExecutableRequest::Structured(StructuredRequest {
@@ -297,6 +299,13 @@ fn requirements(operation: &str) -> ModelRequirements {
       vec![ModelInput::Text],
       vec![ModelOutput::Text],
       vec![ModelFeature::ToolCalling],
+      vec![],
+      vec![],
+    ),
+    "reasoning" => (
+      vec![ModelInput::Text],
+      vec![ModelOutput::Text],
+      vec![ModelFeature::Reasoning],
       vec![],
       vec![],
     ),
@@ -599,7 +608,15 @@ mod tests {
 
   #[test]
   fn openai_compatible_probe_smoke_uses_the_selected_dialect() {
-    let operations = ["chat", "structured", "tool_calling", "embedding", "rerank", "image"];
+    let operations = [
+      "chat",
+      "structured",
+      "tool_calling",
+      "reasoning",
+      "embedding",
+      "rerank",
+      "image",
+    ];
     let (endpoint, requests, server) = serve_openai_compatible(operations.len() * 2);
 
     for dialect in [OpenAiDialect::Responses, OpenAiDialect::ChatCompletions] {
@@ -630,14 +647,14 @@ mod tests {
         .iter()
         .filter(|request| request.starts_with("POST /v1/responses "))
         .count(),
-      3
+      4
     );
     assert_eq!(
       requests
         .iter()
         .filter(|request| request.starts_with("POST /v1/chat/completions "))
         .count(),
-      5
+      6
     );
     assert_eq!(
       requests
@@ -654,6 +671,21 @@ mod tests {
       2
     );
     assert!(requests.iter().all(|request| !request.contains("/models")));
+    // Only the reasoning check asks for reasoning, in each dialect's own shape.
+    assert_eq!(
+      requests
+        .iter()
+        .filter(|request| request.contains("\"reasoning_effort\":\"low\""))
+        .count(),
+      1
+    );
+    assert_eq!(
+      requests
+        .iter()
+        .filter(|request| request.contains("\"reasoning\":{\"effort\":\"low\"}"))
+        .count(),
+      1
+    );
     assert_eq!(
       requests.iter().filter(|request| request.contains("byok_probe")).count(),
       2

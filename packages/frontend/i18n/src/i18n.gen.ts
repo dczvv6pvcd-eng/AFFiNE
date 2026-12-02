@@ -6380,6 +6380,10 @@ export function useAFFiNEI18N(): {
       */
     ["com.affine.settings.workspace.byok.capability.actions"](): string;
     /**
+      * `Reasoning`
+      */
+    ["com.affine.settings.workspace.byok.capability.reasoning"](): string;
+    /**
       * `Image generate`
       */
     ["com.affine.settings.workspace.byok.capability.image-generate"](): string;
@@ -6654,6 +6658,10 @@ export function useAFFiNEI18N(): {
       * `Actions`
       */
     ["com.affine.settings.workspace.byok.model.use.actions"](): string;
+    /**
+      * `Extended thinking`
+      */
+    ["com.affine.settings.workspace.byok.model.use.reasoning"](): string;
     /**
       * `Structured output`
       */

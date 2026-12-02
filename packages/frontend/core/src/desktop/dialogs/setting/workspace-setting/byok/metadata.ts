@@ -56,6 +56,8 @@ export function capabilitiesFor(key: Pick<ByokKey, 'definition'>) {
       labels.add('Image generate');
     if (capability.features.includes(ByokModelFeature.tool_calling))
       labels.add('Actions');
+    if (capability.features.includes(ByokModelFeature.reasoning))
+      labels.add('Reasoning');
     if (capability.input.includes(ByokModelInput.audio))
       labels.add('Transcript');
     if (capability.output.includes(ByokModelOutput.embedding))
@@ -72,6 +74,8 @@ export function capabilityLabel(t: I18nInstance, capability: string) {
       return byokT(t, 'capability.image-input');
     case 'Actions':
       return byokT(t, 'capability.actions');
+    case 'Reasoning':
+      return byokT(t, 'capability.reasoning');
     case 'Image generate':
       return byokT(t, 'capability.image-generate');
     case 'Transcript':

@@ -7,6 +7,7 @@ public enum ByokProbeOperation: String, EnumType {
   case chat = "chat"
   case embedding = "embedding"
   case image = "image"
+  case reasoning = "reasoning"
   case rerank = "rerank"
   case structured = "structured"
   case toolCalling = "tool_calling"
