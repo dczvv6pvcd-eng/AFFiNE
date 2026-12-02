@@ -21,6 +21,8 @@ import { SessionExchangeService } from './session-exchange';
 import { SessionIssuer } from './session-issuer';
 import { AuthSigningKeyRing } from './signing-key';
 import { AuthSigningKeyResolver } from './signing-key-resolver';
+import { TwoFactorService } from './two-factor';
+import { TwoFactorResolver } from './two-factor-resolver';
 
 @Module({
   imports: [
@@ -44,6 +46,8 @@ import { AuthSigningKeyResolver } from './signing-key-resolver';
     AuthSigningKeyRing,
     AuthSigningKeyResolver,
     AuthWebsocketOptionsProvider,
+    TwoFactorService,
+    TwoFactorResolver,
   ],
   exports: [
     AuthService,
@@ -56,6 +60,7 @@ import { AuthSigningKeyResolver } from './signing-key-resolver';
     AuthSessionService,
     AuthSigningKeyRing,
     AuthWebsocketOptionsProvider,
+    TwoFactorService,
   ],
   controllers: [AuthController],
 })
@@ -78,3 +83,4 @@ export { ClientTokenType } from './resolver';
 export { AuthService, SessionIssuer };
 export * from './session';
 export { AuthSigningKeyRing } from './signing-key';
+export { TwoFactorService } from './two-factor';

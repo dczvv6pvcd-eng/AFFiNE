@@ -154,6 +154,39 @@ pub(super) enum AuthSessionCommand {
   },
   #[serde(rename = "oauth_providers")]
   OAuthProviders,
+  CompleteTwoFactorLogin {
+    token: String,
+    code: String,
+    issue: SessionIssueInput,
+  },
+  TwoFactorStatus {
+    #[serde(rename = "userId")]
+    user_id: String,
+  },
+  PrepareTwoFactor {
+    #[serde(rename = "userId")]
+    user_id: String,
+    issuer: String,
+  },
+  ConfirmTwoFactor {
+    #[serde(rename = "userId")]
+    user_id: String,
+    code: String,
+  },
+  DisableTwoFactor {
+    #[serde(rename = "userId")]
+    user_id: String,
+    code: String,
+  },
+  RegenerateTwoFactorRecoveryCodes {
+    #[serde(rename = "userId")]
+    user_id: String,
+    code: String,
+  },
+  ResetTwoFactor {
+    #[serde(rename = "userId")]
+    user_id: String,
+  },
   PrepareSecurityChallenge {
     kind: SecurityChallengeKind,
     #[serde(rename = "userId")]
@@ -224,6 +257,9 @@ pub(super) struct LoginResult {
   pub(super) exchange_code: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub(super) created: Option<bool>,
+  /// Set instead of a session when the user must still pass the second factor.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub(super) two_factor_token: Option<String>,
 }
 
 #[derive(Serialize)]

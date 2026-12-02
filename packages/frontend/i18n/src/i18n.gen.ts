@@ -10109,6 +10109,26 @@ export function useAFFiNEI18N(): {
       */
     ["error.WRONG_SIGN_IN_METHOD"](): string;
     /**
+      * `Wrong two-factor authentication code.`
+      */
+    ["error.WRONG_TWO_FACTOR_CODE"](): string;
+    /**
+      * `Too many wrong two-factor authentication codes. Please try again later.`
+      */
+    ["error.TWO_FACTOR_LOCKED"](): string;
+    /**
+      * `The two-factor sign-in has expired. Please sign in again.`
+      */
+    ["error.INVALID_TWO_FACTOR_CHALLENGE"](): string;
+    /**
+      * `Two-factor authentication is already enabled.`
+      */
+    ["error.TWO_FACTOR_ALREADY_ENABLED"](): string;
+    /**
+      * `Two-factor authentication is not enabled.`
+      */
+    ["error.TWO_FACTOR_NOT_ENABLED"](): string;
+    /**
       * `You are not allowed to sign up.`
       */
     ["error.SIGN_UP_FORBIDDEN"](): string;

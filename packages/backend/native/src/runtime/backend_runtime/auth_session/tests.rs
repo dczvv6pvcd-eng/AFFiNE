@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 use super::{
   issuance, keyring, login, mail, oauth, oauth_http, principal, refresh, security, security_challenge, session,
+  two_factor,
   types::{PrincipalInput, SessionIssueInput},
 };
 use crate::runtime::{
@@ -1672,4 +1673,201 @@ async fn session_kernel_serializes_refresh_replay_revocation_and_key_rotation() 
     .execute(&pool)
     .await
     .unwrap();
+}
+
+fn base32_decode(value: &str) -> Vec<u8> {
+  const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let (mut buffer, mut bits, mut output) = (0_u32, 0_u32, Vec::new());
+  for char in value.bytes() {
+    let index = ALPHABET.iter().position(|item| *item == char).unwrap() as u32;
+    buffer = (buffer << 5) | index;
+    bits += 5;
+    if bits >= 8 {
+      bits -= 8;
+      output.push((buffer >> bits) as u8);
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  output
+}
+
+#[tokio::test]
+async fn two_factor_withholds_sessions_until_a_code_is_given() {
+  let _guard = crate::runtime::migrations::DATABASE_TEST_LOCK.lock().await;
+  let Some(pool) = pool().await else {
+    return;
+  };
+  crate::runtime::migrations::migrate_runtime_tables(&pool).await.unwrap();
+  let marker = uuid::Uuid::new_v4().simple().to_string();
+  let user_id = create_user(&pool, &marker).await;
+  // argon2id hash of "p4-password"
+  sqlx::query("UPDATE users SET password=$2 WHERE id=$1")
+    .bind(&user_id)
+    .bind("$argon2id$v=19$m=19456,t=2,p=1$/JC3Ue87NEBXtjra7TY9TQ$oysAbNozbP/Z6kdbyPXYDRcZFr4WJlFEHhx+88QRjoc")
+    .execute(&pool)
+    .await
+    .unwrap();
+  let config = config(std::env::var("DATABASE_URL").unwrap());
+  let email = format!("auth-{marker}@example.invalid");
+  let cookie = || SessionIssueInput::Cookie {
+    session_id: None,
+    client_version: None,
+  };
+  let sign_in = || login::password(&pool, &config, &email, "p4-password", cookie());
+  let error_text = |error: super::RuntimeError| format!("{error:?}");
+
+  // Not enrolled: the first factor issues a session as before.
+  let plain = sign_in().await.unwrap();
+  assert!(plain.session_id.is_some());
+  assert!(plain.two_factor_token.is_none());
+
+  // A started but unconfirmed enrolment is not enforced.
+  let enrollment = two_factor::prepare_enrollment(&pool, &config, &user_id, "AFFiNE Test")
+    .await
+    .unwrap();
+  assert!(enrollment.uri.starts_with("otpauth://totp/AFFiNE%20Test:"));
+  assert!(!two_factor::status(&pool, &user_id).await.unwrap().enabled);
+  assert!(sign_in().await.unwrap().session_id.is_some());
+
+  let secret = base32_decode(&enrollment.secret);
+  let step = chrono::Utc::now().timestamp().div_euclid(30);
+  let code = |step: i64| format!("{:06}", two_factor::hotp(&secret, step as u64));
+  let wrong = |step: i64| format!("{:06}", (two_factor::hotp(&secret, step as u64) + 1) % 1_000_000);
+
+  assert!(
+    error_text(
+      two_factor::confirm_enrollment(&pool, &config, &user_id, &wrong(step))
+        .await
+        .err()
+        .unwrap()
+    )
+    .contains("wrong_two_factor_code")
+  );
+  let recovery = two_factor::confirm_enrollment(&pool, &config, &user_id, &code(step))
+    .await
+    .unwrap()
+    .recovery_codes;
+  assert_eq!(recovery.len(), 10);
+  let status = two_factor::status(&pool, &user_id).await.unwrap();
+  assert!(status.enabled);
+  assert_eq!(status.recovery_codes_remaining, 10);
+
+  // Enrolled: the first factor yields a challenge and no session.
+  let challenged = sign_in().await.unwrap();
+  assert!(challenged.session_id.is_none());
+  assert!(challenged.exchange_code.is_none());
+  let token = challenged.two_factor_token.unwrap();
+
+  // The code that confirmed the enrolment can not be replayed.
+  assert!(
+    error_text(
+      two_factor::complete_login(&pool, &config, &token, &code(step), cookie())
+        .await
+        .err()
+        .unwrap()
+    )
+    .contains("wrong_two_factor_code")
+  );
+  // A challenge is bound to the client kind it was issued for.
+  let native_token = sign_in().await.unwrap().two_factor_token.unwrap();
+  assert!(
+    error_text(
+      two_factor::complete_login(
+        &pool,
+        &config,
+        &native_token,
+        &recovery[0],
+        SessionIssueInput::Native { client_version: None },
+      )
+      .await
+      .err()
+      .unwrap()
+    )
+    .contains("invalid_two_factor_challenge")
+  );
+
+  // A recovery code completes the sign-in, once.
+  let completed = two_factor::complete_login(&pool, &config, &token, &recovery[0].to_uppercase(), cookie())
+    .await
+    .unwrap();
+  assert!(completed.session_id.is_some());
+  assert_eq!(completed.user.id, user_id);
+  assert!(
+    error_text(
+      two_factor::complete_login(&pool, &config, &token, &recovery[1], cookie())
+        .await
+        .err()
+        .unwrap()
+    )
+    .contains("invalid_two_factor_challenge")
+  );
+  let token = sign_in().await.unwrap().two_factor_token.unwrap();
+  assert!(
+    error_text(
+      two_factor::complete_login(&pool, &config, &token, &recovery[0], cookie())
+        .await
+        .err()
+        .unwrap()
+    )
+    .contains("wrong_two_factor_code")
+  );
+  // A fresh authenticator code completes it.
+  let completed = two_factor::complete_login(&pool, &config, &token, &code(step + 1), cookie())
+    .await
+    .unwrap();
+  assert!(completed.session_id.is_some());
+  assert_eq!(
+    two_factor::status(&pool, &user_id)
+      .await
+      .unwrap()
+      .recovery_codes_remaining,
+    9
+  );
+
+  // Ten wrong codes in a row lock the second factor, across challenges.
+  for _ in 0..2 {
+    let token = sign_in().await.unwrap().two_factor_token.unwrap();
+    for _ in 0..5 {
+      assert!(
+        two_factor::complete_login(&pool, &config, &token, &wrong(step + 1), cookie())
+          .await
+          .is_err()
+      );
+    }
+    // Five wrong codes consume the challenge.
+    assert!(
+      error_text(
+        two_factor::complete_login(&pool, &config, &token, &recovery[2], cookie())
+          .await
+          .err()
+          .unwrap()
+      )
+      .contains("invalid_two_factor_challenge")
+    );
+  }
+  let token = sign_in().await.unwrap().two_factor_token.unwrap();
+  assert!(
+    error_text(
+      two_factor::complete_login(&pool, &config, &token, &recovery[2], cookie())
+        .await
+        .err()
+        .unwrap()
+    )
+    .contains("two_factor_locked")
+  );
+
+  // An administrator reset removes the factor and voids pending challenges.
+  assert!(two_factor::reset(&pool, &user_id).await.unwrap());
+  assert!(
+    error_text(
+      two_factor::complete_login(&pool, &config, &token, &recovery[2], cookie())
+        .await
+        .err()
+        .unwrap()
+    )
+    .contains("invalid_two_factor_challenge")
+  );
+  assert!(!two_factor::status(&pool, &user_id).await.unwrap().enabled);
+  assert!(sign_in().await.unwrap().session_id.is_some());
+  assert!(!two_factor::reset(&pool, &user_id).await.unwrap());
 }

@@ -244,6 +244,36 @@ export class WrongSignInMethod extends UserFriendlyError {
   }
 }
 
+export class WrongTwoFactorCode extends UserFriendlyError {
+  constructor(message?: string) {
+    super('invalid_input', 'wrong_two_factor_code', message);
+  }
+}
+
+export class TwoFactorLocked extends UserFriendlyError {
+  constructor(message?: string) {
+    super('too_many_requests', 'two_factor_locked', message);
+  }
+}
+
+export class InvalidTwoFactorChallenge extends UserFriendlyError {
+  constructor(message?: string) {
+    super('bad_request', 'invalid_two_factor_challenge', message);
+  }
+}
+
+export class TwoFactorAlreadyEnabled extends UserFriendlyError {
+  constructor(message?: string) {
+    super('bad_request', 'two_factor_already_enabled', message);
+  }
+}
+
+export class TwoFactorNotEnabled extends UserFriendlyError {
+  constructor(message?: string) {
+    super('bad_request', 'two_factor_not_enabled', message);
+  }
+}
+
 export class SignUpForbidden extends UserFriendlyError {
   constructor(message?: string) {
     super('action_forbidden', 'sign_up_forbidden', message);
@@ -1289,6 +1319,11 @@ export enum ErrorNames {
   INVALID_PASSWORD_LENGTH,
   PASSWORD_REQUIRED,
   WRONG_SIGN_IN_METHOD,
+  WRONG_TWO_FACTOR_CODE,
+  TWO_FACTOR_LOCKED,
+  INVALID_TWO_FACTOR_CHALLENGE,
+  TWO_FACTOR_ALREADY_ENABLED,
+  TWO_FACTOR_NOT_ENABLED,
   SIGN_UP_FORBIDDEN,
   EMAIL_TOKEN_NOT_FOUND,
   INVALID_EMAIL_TOKEN,

@@ -1110,6 +1110,7 @@ enum ErrorNames {
   INVALID_RUNTIME_CONFIG_TYPE
   INVALID_SEARCH_PROVIDER_REQUEST
   INVALID_SUBSCRIPTION_PARAMETERS
+  INVALID_TWO_FACTOR_CHALLENGE
   INVITATION_ACCOUNT_MISMATCH
   LICENSE_EXPIRED
   LICENSE_NOT_FOUND
@@ -1163,6 +1164,9 @@ enum ErrorNames {
   SUBSCRIPTION_PLAN_NOT_FOUND
   SYNC_PERMISSION_GENERATION_CHANGED
   TOO_MANY_REQUEST
+  TWO_FACTOR_ALREADY_ENABLED
+  TWO_FACTOR_LOCKED
+  TWO_FACTOR_NOT_ENABLED
   UNKNOWN_OAUTH_PROVIDER
   UNSPLASH_IS_NOT_CONFIGURED
   UNSUPPORTED_CLIENT_VERSION
@@ -1179,6 +1183,7 @@ enum ErrorNames {
   WORKSPACE_SYNC_UNAVAILABLE
   WRONG_SIGN_IN_CREDENTIALS
   WRONG_SIGN_IN_METHOD
+  WRONG_TWO_FACTOR_CODE
 }
 
 type ExpectToGrantDocUserRolesDataType {
@@ -1657,6 +1662,11 @@ type Mutation {
   """Cleanup sessions"""
   cleanupCopilotSession(options: DeleteSessionInput!): [String!]!
   completeBlobUpload(key: String!, parts: [BlobUploadPartInput!], uploadId: String, workspaceId: String!): String!
+
+  """
+  Turn two-factor authentication on with a code from the new secret. Returns the recovery codes, shown once.
+  """
+  confirmTwoFactor(code: String!): [String!]!
   createBlobUpload(key: String!, mime: String!, size: Int!, workspaceId: String!): BlobUploadInit!
 
   """Create change password url"""
@@ -1705,6 +1715,11 @@ type Mutation {
   deleteWorkspace(id: String!): Boolean!
   deleteWorkspaceByokProfile(profileId: ID!, workspaceId: String!): Boolean!
 
+  """
+  Turn two-factor authentication off. Needs a current code or a recovery code.
+  """
+  disableTwoFactor(code: String!): Boolean!
+
   """Reenable an banned user"""
   enableUser(id: String!): UserType!
   expireCheckout(attemptId: String!, plan: SubscriptionPlan!): Boolean!
@@ -1726,6 +1741,11 @@ type Mutation {
 
   """mention user in a doc"""
   mentionUser(input: MentionInput!): ID!
+
+  """
+  Start (or restart) two-factor enrolment. It is enforced only after `confirmTwoFactor`.
+  """
+  prepareTwoFactor: TwoFactorEnrollment!
   previewLicense(license: Upload!): AdminLicensePreview!
   probeWorkspaceByokDraft(input: ProbeWorkspaceByokDraftInput!): WorkspaceByokProbeResultType!
   probeWorkspaceByokProfile(input: ProbeWorkspaceByokProfileInput!): WorkspaceByokProbeResultType!
@@ -1741,6 +1761,9 @@ type Mutation {
 
   """Refresh current user subscriptions and return latest."""
   refreshUserSubscriptions: [SubscriptionType!]!
+
+  """Replace all recovery codes. Needs a current authenticator code."""
+  regenerateTwoFactorRecoveryCodes(code: String!): [String!]!
   releaseDeletedBlobs(workspaceId: String!): Boolean!
 
   """Remove user avatar"""
@@ -1753,6 +1776,9 @@ type Mutation {
 
   """Request to apply the subscription in advance"""
   requestApplySubscription(transactionId: String!): [SubscriptionType!]!
+
+  """Remove a user's two-factor authentication (lost device)"""
+  resetUserTwoFactor(userId: String!): Boolean!
 
   """Resolve a comment or not"""
   resolveComment(input: CommentResolveInput!): Boolean!
@@ -2595,6 +2621,22 @@ type TranscriptionSourceAudioType {
   sampleRate: Int
 }
 
+type TwoFactorEnrollment {
+  """Base32 secret for manual entry"""
+  secret: String!
+
+  """`otpauth://` URI for a QR code"""
+  uri: String!
+}
+
+type TwoFactorStatus {
+  enabled: Boolean!
+  enabledAt: DateTime
+
+  """Unused recovery codes left"""
+  recoveryCodesRemaining: Int!
+}
+
 union UnionNotificationBodyType = InvitationAcceptedNotificationBodyType | InvitationBlockedNotificationBodyType | InvitationNotificationBodyType | InvitationReviewApprovedNotificationBodyType | InvitationReviewDeclinedNotificationBodyType | InvitationReviewRequestNotificationBodyType | MentionNotificationBodyType
 
 type UnknownOauthProviderDataType {
@@ -2775,6 +2817,9 @@ type UserType {
   subscriptionBilling: SubscriptionBillingInfo!
   subscriptions: [SubscriptionType!]!
   token: tokenType! @deprecated(reason: "use auth session exchange instead")
+
+  """Two-factor authentication of the current user"""
+  twoFactor: TwoFactorStatus!
 }
 
 type ValidationErrorDataType {

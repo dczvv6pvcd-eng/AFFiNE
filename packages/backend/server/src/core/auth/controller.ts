@@ -23,6 +23,7 @@ import {
   getRequestHeader,
   InvalidAuthState,
   InvalidEmail,
+  InvalidTwoFactorChallenge,
   NetworkError,
   Throttle,
   UseNamedGuard,
@@ -41,13 +42,15 @@ import {
   RefreshAttemptSchema,
   SessionIdSchema,
   SignInBodySchema,
+  TwoFactorSignInBodySchema,
 } from './input';
 import { MagicLinkAuthService } from './magic-link';
 import { OpenAppAuthService } from './open-app';
 import { AuthService } from './service';
 import { AuthSessionPrincipal, CurrentUser, Session } from './session';
 import { SessionExchangeService } from './session-exchange';
-import { SessionIssuer } from './session-issuer';
+import { type NativeLoginResult, SessionIssuer } from './session-issuer';
+import { TwoFactorService } from './two-factor';
 
 interface PreflightResponse {
   registered: boolean;
@@ -63,6 +66,15 @@ type SignInResponse = CurrentUser & {
   exchangeCode?: string;
 };
 
+/**
+ * Returned by the first factor (password or magic link) when the account has
+ * two-factor authentication enabled. No session or cookie is issued yet.
+ */
+type TwoFactorRequiredResponse = {
+  twoFactorRequired: true;
+  twoFactorToken: string;
+};
+
 @Throttle('strict')
 @Controller('/api/auth')
 export class AuthController {
@@ -73,7 +85,8 @@ export class AuthController {
     private readonly openApp: OpenAppAuthService,
     private readonly runtime: BackendRuntimeProvider,
     private readonly sessionExchange: SessionExchangeService,
-    private readonly authSessions: AuthSessionService
+    private readonly authSessions: AuthSessionService,
+    private readonly twoFactor: TwoFactorService
   ) {
     if (env.dev) {
       // set DNS servers in dev mode
@@ -162,11 +175,45 @@ export class AuthController {
       password,
       this.sessionIssuer.target(req)
     );
+    if (this.sendTwoFactorRequired(res, result)) return;
     this.sessionIssuer.apply(res, result);
     res.status(HttpStatus.OK).send({
       ...result.user,
       exchangeCode: result.exchangeCode,
     } satisfies SignInResponse);
+  }
+
+  @Public()
+  @UseNamedGuard('version')
+  @Post('/sign-in/two-factor')
+  @Header('content-type', 'application/json')
+  @Header('Cache-Control', 'no-store')
+  async twoFactorSignIn(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Body() body?: unknown
+  ) {
+    const input = TwoFactorSignInBodySchema.safeParse(body);
+    if (!input.success) throw new InvalidTwoFactorChallenge();
+    const result = await this.twoFactor.completeLogin(
+      input.data.token,
+      input.data.code,
+      this.sessionIssuer.target(req)
+    );
+    this.sessionIssuer.apply(res, result);
+    res.status(HttpStatus.OK).send({
+      ...result.user,
+      exchangeCode: result.exchangeCode,
+    } satisfies SignInResponse);
+  }
+
+  private sendTwoFactorRequired(res: Response, result: NativeLoginResult) {
+    if (!result.twoFactorToken) return false;
+    res.status(HttpStatus.OK).send({
+      twoFactorRequired: true,
+      twoFactorToken: result.twoFactorToken,
+    } satisfies TwoFactorRequiredResponse);
+    return true;
   }
 
   async sendMagicLink(
@@ -364,6 +411,7 @@ export class AuthController {
       clientNonce,
       this.sessionIssuer.target(req)
     );
+    if (this.sendTwoFactorRequired(res, result)) return;
     this.sessionIssuer.apply(res, result);
     res.send({ id: result.user.id, exchangeCode: result.exchangeCode });
   }

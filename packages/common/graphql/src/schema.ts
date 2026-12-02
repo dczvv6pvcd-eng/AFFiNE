@@ -1316,6 +1316,7 @@ export enum ErrorNames {
   INVALID_RUNTIME_CONFIG_TYPE = 'INVALID_RUNTIME_CONFIG_TYPE',
   INVALID_SEARCH_PROVIDER_REQUEST = 'INVALID_SEARCH_PROVIDER_REQUEST',
   INVALID_SUBSCRIPTION_PARAMETERS = 'INVALID_SUBSCRIPTION_PARAMETERS',
+  INVALID_TWO_FACTOR_CHALLENGE = 'INVALID_TWO_FACTOR_CHALLENGE',
   INVITATION_ACCOUNT_MISMATCH = 'INVITATION_ACCOUNT_MISMATCH',
   LICENSE_EXPIRED = 'LICENSE_EXPIRED',
   LICENSE_NOT_FOUND = 'LICENSE_NOT_FOUND',
@@ -1369,6 +1370,9 @@ export enum ErrorNames {
   SUBSCRIPTION_PLAN_NOT_FOUND = 'SUBSCRIPTION_PLAN_NOT_FOUND',
   SYNC_PERMISSION_GENERATION_CHANGED = 'SYNC_PERMISSION_GENERATION_CHANGED',
   TOO_MANY_REQUEST = 'TOO_MANY_REQUEST',
+  TWO_FACTOR_ALREADY_ENABLED = 'TWO_FACTOR_ALREADY_ENABLED',
+  TWO_FACTOR_LOCKED = 'TWO_FACTOR_LOCKED',
+  TWO_FACTOR_NOT_ENABLED = 'TWO_FACTOR_NOT_ENABLED',
   UNKNOWN_OAUTH_PROVIDER = 'UNKNOWN_OAUTH_PROVIDER',
   UNSPLASH_IS_NOT_CONFIGURED = 'UNSPLASH_IS_NOT_CONFIGURED',
   UNSUPPORTED_CLIENT_VERSION = 'UNSUPPORTED_CLIENT_VERSION',
@@ -1385,6 +1389,7 @@ export enum ErrorNames {
   WORKSPACE_SYNC_UNAVAILABLE = 'WORKSPACE_SYNC_UNAVAILABLE',
   WRONG_SIGN_IN_CREDENTIALS = 'WRONG_SIGN_IN_CREDENTIALS',
   WRONG_SIGN_IN_METHOD = 'WRONG_SIGN_IN_METHOD',
+  WRONG_TWO_FACTOR_CODE = 'WRONG_TWO_FACTOR_CODE',
 }
 
 export interface ExpectToGrantDocUserRolesDataType {
@@ -1857,6 +1862,8 @@ export interface Mutation {
   /** Cleanup sessions */
   cleanupCopilotSession: Array<Scalars['String']['output']>;
   completeBlobUpload: Scalars['String']['output'];
+  /** Turn two-factor authentication on with a code from the new secret. Returns the recovery codes, shown once. */
+  confirmTwoFactor: Array<Scalars['String']['output']>;
   createBlobUpload: BlobUploadInit;
   /** Create change password url */
   createChangePasswordUrl: Scalars['String']['output'];
@@ -1896,6 +1903,8 @@ export interface Mutation {
   deleteUser: DeleteAccount;
   deleteWorkspace: Scalars['Boolean']['output'];
   deleteWorkspaceByokProfile: Scalars['Boolean']['output'];
+  /** Turn two-factor authentication off. Needs a current code or a recovery code. */
+  disableTwoFactor: Scalars['Boolean']['output'];
   /** Reenable an banned user */
   enableUser: UserType;
   expireCheckout: Scalars['Boolean']['output'];
@@ -1914,6 +1923,8 @@ export interface Mutation {
   linkCalendarAccount: Scalars['String']['output'];
   /** mention user in a doc */
   mentionUser: Scalars['ID']['output'];
+  /** Start (or restart) two-factor enrolment. It is enforced only after `confirmTwoFactor`. */
+  prepareTwoFactor: TwoFactorEnrollment;
   previewLicense: AdminLicensePreview;
   probeWorkspaceByokDraft: WorkspaceByokProbeResultType;
   probeWorkspaceByokProfile: WorkspaceByokProbeResultType;
@@ -1926,6 +1937,8 @@ export interface Mutation {
   recoverDoc: Scalars['DateTime']['output'];
   /** Refresh current user subscriptions and return latest. */
   refreshUserSubscriptions: Array<SubscriptionType>;
+  /** Replace all recovery codes. Needs a current authenticator code. */
+  regenerateTwoFactorRecoveryCodes: Array<Scalars['String']['output']>;
   releaseDeletedBlobs: Scalars['Boolean']['output'];
   /** Remove user avatar */
   removeAvatar: RemoveAvatar;
@@ -1935,6 +1948,8 @@ export interface Mutation {
   replaceWorkspaceByokProfile: WorkspaceByokProfileType;
   /** Request to apply the subscription in advance */
   requestApplySubscription: Array<SubscriptionType>;
+  /** Remove a user's two-factor authentication (lost device) */
+  resetUserTwoFactor: Scalars['Boolean']['output'];
   /** Resolve a comment or not */
   resolveComment: Scalars['Boolean']['output'];
   resumeSubscription: SubscriptionType;
@@ -2056,6 +2071,10 @@ export interface MutationCompleteBlobUploadArgs {
   workspaceId: Scalars['String']['input'];
 }
 
+export interface MutationConfirmTwoFactorArgs {
+  code: Scalars['String']['input'];
+}
+
 export interface MutationCreateBlobUploadArgs {
   key: Scalars['String']['input'];
   mime: Scalars['String']['input'];
@@ -2157,6 +2176,10 @@ export interface MutationDeleteWorkspaceByokProfileArgs {
   workspaceId: Scalars['String']['input'];
 }
 
+export interface MutationDisableTwoFactorArgs {
+  code: Scalars['String']['input'];
+}
+
 export interface MutationEnableUserArgs {
   id: Scalars['String']['input'];
 }
@@ -2255,6 +2278,10 @@ export interface MutationRecoverDocArgs {
   workspaceId: Scalars['String']['input'];
 }
 
+export interface MutationRegenerateTwoFactorRecoveryCodesArgs {
+  code: Scalars['String']['input'];
+}
+
 export interface MutationReleaseDeletedBlobsArgs {
   workspaceId: Scalars['String']['input'];
 }
@@ -2274,6 +2301,10 @@ export interface MutationReplaceWorkspaceByokProfileArgs {
 
 export interface MutationRequestApplySubscriptionArgs {
   transactionId: Scalars['String']['input'];
+}
+
+export interface MutationResetUserTwoFactorArgs {
+  userId: Scalars['String']['input'];
 }
 
 export interface MutationResolveCommentArgs {
@@ -3316,6 +3347,22 @@ export interface TranscriptionSourceAudioType {
   sampleRate: Maybe<Scalars['Int']['output']>;
 }
 
+export interface TwoFactorEnrollment {
+  __typename?: 'TwoFactorEnrollment';
+  /** Base32 secret for manual entry */
+  secret: Scalars['String']['output'];
+  /** `otpauth://` URI for a QR code */
+  uri: Scalars['String']['output'];
+}
+
+export interface TwoFactorStatus {
+  __typename?: 'TwoFactorStatus';
+  enabled: Scalars['Boolean']['output'];
+  enabledAt: Maybe<Scalars['DateTime']['output']>;
+  /** Unused recovery codes left */
+  recoveryCodesRemaining: Scalars['Int']['output'];
+}
+
 export type UnionNotificationBodyType =
   | InvitationAcceptedNotificationBodyType
   | InvitationBlockedNotificationBodyType
@@ -3495,6 +3542,8 @@ export interface UserType {
   subscriptions: Array<SubscriptionType>;
   /** @deprecated use auth session exchange instead */
   token: TokenType;
+  /** Two-factor authentication of the current user */
+  twoFactor: TwoFactorStatus;
 }
 
 export interface UserTypeCopilotArgs {
